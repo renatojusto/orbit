@@ -1,0 +1,17 @@
+node_modules/
+.local/
+.env
+.env.*
+!.env.example
+output/
+*.log
+.DS_Store
+dist/
+*.zip
+*.tgz
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+telegram-bot.json
+telegram-bot.json.tmp
