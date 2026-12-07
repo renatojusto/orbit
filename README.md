@@ -2,6 +2,10 @@
 
 Aplicação local para acompanhar demandas, aprovar etapas, conversar com IA, organizar tarefas e atender clientes. O repositório do gestor é independente do Jextor. O visual usa as cores Zap `#2b6276` e `#50a2b6`, sem logotipo.
 
+Para acessar na rede local, configure `ORBIT_LAN_ADDRESS` ou `lanAddress` em `<pasta de dados>/network.json` com o IPv4 privado do computador e reinicie. O padrão continua exclusivo em localhost. Libere TCP 4310 no Firewall somente para a interface privada e a sub-rede usada. Abra `http://IP:4310` no celular na mesma rede e entre com a conta do gestor. A interface mantém a validação de host/origem e autenticação. Se o DHCP mudar o IP, atualize a configuração e a regra. O acesso usa HTTP na rede local; não encaminhe essa porta no roteador para a internet.
+
+Nos detalhes de cada demanda, o proprietário pode marcar **Seguir sugestões da IA coordenadora**. A opção começa desativada, vale apenas para o card e adota recomendações classificadas como reversíveis dentro do escopo existente. A escolha e sua autoria ficam no histórico. Custos, permissões, publicação, ações irreversíveis e mudanças materiais de escopo continuam pedindo decisão humana. O modo manual continua manual. Ativar em um card com decisão pendente solicita uma nova avaliação da coordenadora.
+
 ## Executar e entrar
 
 Requer Node.js 22.13 ou superior, com SQLite nativo. Não há dependências de produção para instalar. Para usar o ZIP no Windows, veja [instalação e atualização](docs/instalacao.md) e abra `Iniciar-Orbit.cmd` após extrair.
@@ -37,9 +41,11 @@ Cada projeto tem uma fonte principal. Não existe espelhamento automático GitHu
 | [QA](agents/qa.md) | Comportamento e testes | Matriz de aceite e resultados |
 | [Deploy](agents/deploy.md) | Entrega e operação | Checklist e rollback |
 
-Uma execução por vez, com aprovação humana entre etapas. Os perfis são carregados dos arquivos ao iniciar o servidor. Aprovar pode iniciar a próxima etapa quando o time estiver ativo. Pausar impede novas execuções; interromper encerra a atual. Reiniciar marca execuções em andamento como interrompidas e preserva worktrees para revisão manual.
+Uma execução por vez. No modo coordenadora, a IA avalia os resultados, consulta especialistas, solicita correções e encaminha a próxima etapa. Decisões humanas aparecem como uma pergunta curta com opções; impedimentos técnicos permanecem bloqueios. O modo manual mantém a aprovação humana por etapa. Pausar impede novas execuções; interromper encerra a atual. Reiniciar preserva worktrees e a fila de coordenação; execuções em andamento ficam interrompidas.
 
-O fluxo usa Codex CLI instalado e autenticado. O desenvolvedor escreve em branch e worktree próprios; os demais papéis usam leitura. Os sandboxes são `workspace-write` e `read-only`, respectivamente, com `approval_policy="never"`. QA pode precisar de um runner futuro para ferramentas que escrevem caches. Aprovações após desenvolvimento verificam commit e alterações locais. Worktrees compartilham o Git do projeto e não isolam código hostil. Push, PR, merge e produção não são automáticos. A execução real completa dos seis papéis ainda precisa de uma demanda supervisionada.
+O fluxo usa subagentes em processos Codex CLI independentes e autenticados, preservando o harness nativo. Desenvolvedor e QA usam `workspace-write` no worktree da demanda; QA pode criar infraestrutura temporária de testes, mas alterações no código ou no commit bloqueiam seu resultado. Os demais papéis e consultas usam `read-only`. Permissões seguem `approval_policy="on-request"` com revisão automática. Aprovações verificam commit e alterações locais. Worktrees compartilham o Git do projeto e não isolam código hostil. Push, PR, merge e produção não são automáticos.
+
+Em **Meu time**, configure linguagem, tecnologias, contexto do projeto e as instruções de cada especialista. Os padrões podem ser restaurados por perfil. Instruções e skills existentes no repositório são reutilizadas conforme relevância. Para desenvolver o próprio Orbit, use um checkout separado da instalação em execução; aplicar uma nova versão é uma entrega separada.
 
 ## IA do projeto e dos cards
 
@@ -103,3 +109,7 @@ npm test
 
 Os testes usam dados temporários, sem executar modelos ou alterar backlog remoto. Autenticação externa, respostas reais, fluxo completo do time e restauração exigem validações próprias. Veja [pedidos e pendências](docs/checklist.md) e [roadmap](docs/roadmap.md).
 
+
+O desenvolvedor recebe os diretórios Git common e do worktree como raízes de escrita explícitas para concluir commits locais. A permissão não libera push, merge, alterações em outras demandas ou remoção dos gates de revisão e QA.
+
+Para trocar sua senha, abra **Configurações → Minha conta → Alterar senha**. Informe a senha atual, a nova senha (10–200 caracteres) e sua confirmação. A operação vale somente para sua conta, funciona sem projeto selecionado e encerra suas outras sessões; o navegador atual continua conectado. A senha é armazenada com scrypt e salt novo, sem registro no histórico de atividades ou conversas.

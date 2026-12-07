@@ -1,6 +1,12 @@
-# Notificações de tarefas no Telegram
+# Telegram: notificações e Orbit IA
 
 Notificações são um serviço do Orbit, sem agente de mensagens ou geração livre por IA. Por padrão, ficam desativadas. O usuário escolhe seu chat privado, horário do resumo e autoriza os avisos.
+
+A conversa com a **Orbit IA** usa o mesmo bot e vínculo. Envie `/projetos`, selecione com `/projeto 1` (número da lista, nome exato ou ID) e converse normalmente. `/status` mostra o board, `/tarefas` lista até 30 tarefas pessoais abertas visíveis à sua conta e `/ajuda` mostra os comandos. Pedidos em texto passam pelo mesmo ChatService, provedor, memória, histórico privado e contrato gerencial da interface; podem criar demandas, chamar agentes e executar as ações já oferecidas pela coordenadora. O chat lateral mostra a conversa. Criar tarefas pessoais pela conversa ainda não faz parte desse contrato.
+
+As respostas a pedidos explícitos independem da autorização para avisos automáticos. Diferentemente dos avisos, consultas e respostas do chat podem conter títulos e dados do projeto solicitado e são transmitidas ao seu chat privado do Telegram. O servidor precisa estar ligado. Não há suporte a grupos, arquivos, áudios ou comandos de shell.
+
+O Orbit consulta mensagens a cada 2,5 segundos, usando o mesmo cursor persistente do pareamento. A fila SQLite confirma cada update uma única vez, revalida a conta e o acesso ao projeto e apaga o texto da fila ao concluir. O histórico da conversa continua no banco do gestor. Mensagens com mais de dez minutos não iniciam ações. Se o processo for interrompido durante uma execução, o comando não é repetido automaticamente: confira o board antes de enviar novamente. Um único servidor deve consultar esse bot; outro webhook ou consumidor de getUpdates interfere no funcionamento.
 
 ## Configurar
 

@@ -18,6 +18,14 @@ function scenario() {
   return { state, task, user, calls, context, projects, manager };
 }
 
+test('coordenação não anuncia encaminhamento de execução interrompida', async () => {
+  const s = scenario(); let enqueued = false;
+  s.manager.team = { enqueue: async () => { enqueued = true; } };
+  s.state.runs.push({ id: 'interrupted', taskId: s.task.id, status: 'interrupted' });
+  await assert.rejects(s.manager.execute(s.user, s.context, { type: 'coordinate_task', taskId: s.task.id }), /interrompida/);
+  assert.equal(enqueued, false);
+});
+
 test('coordenadora delega complexidade ao PO sem avançar ou aprovar a demanda', async () => {
   const s = scenario(); s.task.stage = 3; s.task.status = 'approval'; s.task.approval = { runId: 'review' };
   const result = await s.manager.execute(s.user, s.context, { type: 'consult_agent', taskId: s.task.id, role: 'po', instructions: 'Avalie a complexidade.' });

@@ -15,6 +15,39 @@ function scenario(action) {
   } finally { accounts.close(); rmSync(directory, { recursive: true, force: true }); }
 }
 
+test('troca de senha valida senha atual e confirmação sem alterar a conta em falhas', () => scenario((accounts, user) => {
+  const token = accounts.session(user), previous = accounts.db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
+  const valid = { currentPassword: 'teste-alice-123', newPassword: 'senha-nova-teste-456', confirmPassword: 'senha-nova-teste-456' };
+  assert.throws(() => accounts.changePassword(user, { ...valid, currentPassword: 'incorreta' }, token));
+  assert.throws(() => accounts.changePassword(user, { ...valid, confirmPassword: 'diferente' }, token));
+  assert.throws(() => accounts.changePassword(user, { ...valid, newPassword: 'curta' }, token));
+  assert.throws(() => accounts.changePassword(user, valid, 'token-invalido'));
+  assert.equal(accounts.db.prepare('SELECT password_hash FROM users WHERE id=?').get(user.id).password_hash, previous.password_hash);
+}));
+
+test('troca preserva sessão atual, revoga outras só da própria conta e persiste hash com novo salt', () => scenario((accounts, user, other, directory) => {
+  const current = accounts.session(user), another = accounts.session(user), otherToken = accounts.session(other);
+  const req = token => ({ headers: { cookie: 'orbit_session=' + token } });
+  const previous = accounts.db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
+  const result = accounts.changePassword(user, { currentPassword: 'teste-alice-123', newPassword: 'senha-nova-teste-456', confirmPassword: 'senha-nova-teste-456' }, current);
+  assert.equal(result.ok, true); assert.equal(accounts.current(req(current)).id, user.id);
+  assert.equal(accounts.current(req(another)), null); assert.equal(accounts.current(req(otherToken)).id, other.id);
+  const updated = accounts.db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
+  assert.notEqual(updated.salt, previous.salt); assert.notEqual(updated.password_hash, previous.password_hash);
+  assert.notEqual(updated.password_hash, 'senha-nova-teste-456');
+  assert.throws(() => accounts.authenticate(user.username, 'teste-alice-123'));
+  const reopened = new Accounts(directory);
+  try { assert.equal(reopened.authenticate(user.username, 'senha-nova-teste-456').id, user.id); } finally { reopened.close(); }
+}));
+
+test('falha ao revogar sessões desfaz a troca de senha inteira', () => scenario((accounts, user) => {
+  const token = accounts.session(user), another = accounts.session(user);
+  accounts.db.exec("CREATE TRIGGER simulate_session_failure BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT,'Simulated failure'); END");
+  assert.throws(() => accounts.changePassword(user, { currentPassword: 'teste-alice-123', newPassword: 'senha-nova-teste-456', confirmPassword: 'senha-nova-teste-456' }, token));
+  assert.equal(accounts.authenticate(user.username, 'teste-alice-123').id, user.id);
+  assert.ok(accounts.current({ headers: { cookie: 'orbit_session=' + another } }));
+}));
+
 test('edição somente de título preserva labels, data e importante', () => scenario((accounts, user) => {
   const task = accounts.saveTask(user, { title: 'Inicial', labels: ['Cliente: ACME', 'financeiro', 'Cliente: ACME'], dueDate: '2026-12-10', important: true });
   const edited = accounts.saveTask(user, { title: 'Editado na linha' }, task.id);

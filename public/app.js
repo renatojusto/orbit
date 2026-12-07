@@ -1,6 +1,9 @@
 import { createSupportUI } from './support-ui.js';
 import { createNotificationsUI } from './notifications-ui.js';
 import { installAssistantResize } from './assistant-resize.js';
+import { createSpecialistsUI } from './specialists-ui.js';
+let mountSocialLogin = async target => { if (target) target.textContent = 'Login social temporariamente indisponível. O login normal continua funcionando.'; };
+try { ({ mountSocialLogin } = await import('./social-login-ui.js')); } catch { /* A interface principal continua disponível durante atualização parcial do servidor. */ }
 
 const icons = {
   dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -40,6 +43,7 @@ let labelFilter = '';
 let azureJobRunning = false;
 let supportController = null;
 let notificationsController = null;
+let specialistsController = null;
 let chatTaskId = '';
 let chatAgentRole = 'coordinator';
 let assistantOpen = sessionStorage.getItem('orbit-assistant-open') !== 'false' && window.matchMedia('(min-width: 1200px)').matches;
@@ -58,7 +62,7 @@ async function apiFetch(url, options = {}) {
 function providerName() { return state.settings.connector === 'azure-devops' ? 'Azure DevOps' : 'GitHub'; }
 const main = document.querySelector('#main');
 const titles = { overview: 'Visão geral', backlog: 'Demandas', team: 'Meu time', activity: 'Atividade', settings: 'Configurações', memory: 'Memória', personal: 'Minhas tarefas', projects: 'Projetos', support: 'Área de Suporte', chat: 'Orbit IA', notifications: 'Notificações' };
-const statuses = { backlog: 'No backlog', running: 'Em execução', approval: 'Sua aprovação', blocked: 'Precisa de atenção', ready: 'Pronta para entrega', done: 'Concluída no GitHub' };
+const statuses = { backlog: 'No backlog', running: 'Em execução', coordinating: 'Time e coordenadora', decision: 'Sua decisão', approval: 'Revisar resultado', blocked: 'Impedimento técnico', ready: 'Pronta para entrega', done: 'Concluída no conector' };
 const priority = { high: 'Alta prioridade', normal: 'Normal', low: 'Baixa prioridade' };
 const time = date => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(date));
 const shortTime = date => {
@@ -118,6 +122,7 @@ function agentCard(role, expanded = false) {
   return `<article class="agent-card"><div class="agent-top"><span class="agent-avatar ${role.color}">${role.short}</span><span class="agent-status ${active ? 'running' : waiting ? 'approval' : ''}" aria-label="${active ? 'Trabalhando' : 'Disponível'}"></span></div><h3 class="agent-name">${escape(role.name)}</h3><div class="agent-status-text">${active ? 'Trabalhando agora' : waiting ? 'Aguardando você' : 'Disponível'}</div>${expanded ? `<p>${escape(role.description)}</p>` : ''}<div class="agent-meta"><span>Codex</span><strong>${completed} entrega${completed === 1 ? '' : 's'}</strong></div></article>`;
 }
 function activityItem(item) { return `<div class="activity-item"><span class="activity-icon">${icon(item.kind === 'success' ? 'check' : item.kind === 'approval' ? 'clock' : 'activity')}</span><div><p>${escape(item.message)}</p><small title="${time(item.at)}">${shortTime(item.at)}</small></div></div>`; }
+function needsHuman(task) { return task.status === 'decision' || task.status === 'approval' && state.settings.autonomy === 'manual' && state.runs.find(run => run.id === task.approval?.runId)?.result?.outcome === 'pass'; }
 function filteredTasks() { return state.tasks.filter(task => `${task.title} ${task.body} ${task.issue?.number || ''}`.toLowerCase().includes(search.toLowerCase())); }
 function taskCard(task) {
   const role = state.roles[task.stage];
@@ -127,18 +132,18 @@ function board() {
   const tasks = filteredTasks();
   const lanes = [
     { name: 'Backlog', statuses: ['backlog'], color: '', icon: 'inbox', empty: 'Ideias começam por aqui.' },
-    { name: 'Em andamento', statuses: ['running'], color: 'purple', icon: 'activity', empty: 'Seu time está pronto.' },
-    { name: 'Sua aprovação', statuses: ['approval', 'blocked'], color: 'yellow', icon: 'clock', empty: 'Nenhuma decisão pendente.' },
+    { name: 'Com o time', statuses: ['running', 'coordinating', 'blocked'], color: 'purple', icon: 'activity', empty: 'Seu time está pronto.' },
+    { name: 'Precisa de você', statuses: ['approval', 'decision'], color: 'yellow', icon: 'clock', empty: 'Nenhuma decisão pendente.' },
     { name: 'Entregas', statuses: ['ready', 'done'], color: 'mint', icon: 'checkCircle', empty: 'As próximas conquistas ficam aqui.' }
   ];
   return `<div class="board ${boardMode === 'list' ? 'list' : ''}">${lanes.map(lane => {
-    const items = tasks.filter(task => lane.statuses.includes(task.status));
+    const items = tasks.filter(task => lane.statuses.includes(task.status === 'approval' && !needsHuman(task) ? 'coordinating' : task.status));
     return `<section class="lane"><div class="lane-heading"><span class="lane-dot ${lane.color}"></span>${lane.name}<span class="count">${items.length}</span><button data-action="new" aria-label="Criar demanda">+</button></div>${items.length ? items.map(taskCard).join('') : `<div class="lane-empty">${icon(lane.icon)}<span>${lane.empty}</span></div>`}</section>`;
   }).join('')}</div>`;
 }
 function overview() {
-  const running = state.tasks.filter(task => task.status === 'running').length;
-  const pending = state.tasks.filter(task => ['approval', 'blocked'].includes(task.status));
+  const running = state.tasks.filter(task => ['running','coordinating'].includes(task.status)).length;
+  const pending = state.tasks.filter(needsHuman);
   const done = state.tasks.filter(task => ['ready', 'done'].includes(task.status)).length;
   const stats = [
     ['Demandas', state.tasks.length, 'Todo o backlog em um lugar', 'layers'],
@@ -184,6 +189,8 @@ async function boot() {
   const response = await fetch('/api/auth/status');
   const status = await response.json();
   if (!status.user) { await showAuth(status); } else { await load(true); }
+  const socialResult = new URLSearchParams(location.search).get('social');
+  if (socialResult) { history.replaceState(null,'',location.pathname); toast(socialResult === 'error' ? 'Login social não concluído. Confira a configuração, use o mesmo navegador e vincule primeiro sua conta existente.' : socialResult === 'linked' ? 'Conta social vinculada. Seus dados do Orbit foram preservados.' : 'Você entrou com sua conta social.',socialResult === 'error'); }
 }
 async function showAuth(status) {
   if (document.querySelector('#auth-dialog')) { return; }
@@ -193,6 +200,7 @@ async function showAuth(status) {
   resetAssistant();
   if (supportController) { supportController.destroy(); supportController = null; }
   if (notificationsController) { notificationsController.destroy(); notificationsController = null; }
+  if (specialistsController) { specialistsController.destroy(); specialistsController = null; }
   personalData = { tasks: [], folders: [] }; selected = null;
   for (const dialog of document.querySelectorAll('dialog[open]')) { dialog.close(); }
   document.querySelector('#task-detail').innerHTML = ''; document.querySelector('#create-form').reset();
@@ -203,6 +211,7 @@ async function showAuth(status) {
   dialog.innerHTML = `<form id="auth-form" data-setup="${status.setupRequired}"><span class="eyebrow">ORBIT · SEU WORKSPACE DE IA</span><h2 id="auth-title">${status.setupRequired ? 'Seu espaço começa aqui.' : 'Bom ter você por aqui.'}</h2><p>${status.setupRequired ? 'Crie o primeiro administrador. Suas tarefas são privadas; você escolhe o que compartilhar.' : 'Entre para acessar seus projetos e suas tarefas.'}</p>${status.setupRequired ? '<label for="auth-name">Seu nome</label><input id="auth-name" name="displayName" autocomplete="name" required maxlength="80">' : ''}<label for="auth-user">Usuário</label><input id="auth-user" name="username" autocomplete="username" required pattern="[a-zA-Z0-9_.-]{3,60}" maxlength="60"><label for="auth-password">Senha</label><input id="auth-password" type="password" name="password" autocomplete="${status.setupRequired ? 'new-password' : 'current-password'}" required minlength="${status.setupRequired ? '10' : '1'}" maxlength="200"><p id="auth-error" class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">${status.setupRequired ? 'Criar meu workspace' : 'Entrar no gestor'}</button></div><p class="form-note">Login do gestor. As conexões GitHub e Azure ficam separadas.</p></form>`;
   dialog.addEventListener('cancel', event => event.preventDefault());
   document.body.append(dialog); dialog.showModal();
+  if (!status.setupRequired) { const socialBox=document.createElement('div'); socialBox.className='social-login-box'; dialog.append(socialBox); void mountSocialLogin(socialBox,{apiFetch,escape,toast,intent:'login'}); }
 }
 function projectForm() {
   const dialog = document.createElement('dialog'); dialog.id = 'project-dialog'; dialog.className = 'modal'; dialog.setAttribute('aria-labelledby', 'project-title');
@@ -222,8 +231,20 @@ async function selectProject(id) {
 function settingsView() {
   const azure = state.settings.connector === 'azure-devops';
   const connection = state.connection || {};
-  return heading('Seu espaço de controle.', 'Projetos e integrações independentes do login do gestor.', `<button class="button secondary" data-action="logout">Sair do gestor</button>`) + providerSettingsView() +
+  return heading('Seu espaço de controle.', 'Projetos e integrações independentes do login do gestor.', `<button class="button secondary" data-action="logout">Sair do gestor</button>`) + accountSettingsView() + providerSettingsView() + deliverySettingsView() +
     `<div class="settings-grid"><section class="content-card"><h2>${providerName()}</h2>${azure && state.user.admin ? azureSetupView() : ''}<p>${escape(connection.message || 'Crie ou selecione um projeto.')}</p>${azure ? '<p>A conexão tenta a conta Azure CLI e as credenciais Git existentes, sem abrir login automático. Também aceita AZURE_DEVOPS_EXT_PAT no ambiente do servidor.</p><code class="command">az login</code><p>O acesso aos work items precisa de permissão própria. O login do GitHub não concede acesso ao Azure.</p>' : '<code class="command">gh auth login</code><p>Autentique o GitHub CLI na conta que executa o servidor. As credenciais não são solicitadas nesta tela.</p>'}<button class="button primary" data-action="connect" ${state.noProject ? 'disabled' : ''}>Verificar conexão</button><button class="button secondary" data-action="sync" ${state.noProject ? 'disabled' : ''}>Sincronizar backlog</button><p class="form-note">O conector mantém título e descrição. Etapas de agentes e aprovações pertencem ao gestor.</p></section><section class="content-card"><h2>${escape(state.settings.projectName)}</h2>${state.noProject ? '<p>Crie um projeto para configurar o time.</p>' : `<form id="settings-form">${azure ? `<p>Organização: ${escape(state.settings.azureOrganization)}<br>Projeto Azure: ${escape(state.settings.azureProject)}</p>` : `<label for="repository">Repositório GitHub</label><input id="repository" name="repository" required value="${escape(state.settings.repository)}">`}<label for="projectPath">Checkout local</label><input id="projectPath" name="projectPath" required value="${escape(state.settings.projectPath)}"><label class="checkbox-label"><input name="shared" type="checkbox" ${state.projects.find(project => project.id === projectId)?.shared ? 'checked' : ''}>Compartilhar com os usuários do gestor</label><button class="button secondary" type="submit">Salvar projeto</button></form>`}<button class="button text" data-view="projects">Ver todos os projetos</button></section><section class="content-card"><h2>Memória e autonomia</h2><p>Os seis agentes consultam a memória do projeto atual. Resultados aprovados ficam persistidos no OneDrive. Apenas o desenvolvedor escreve no worktree da demanda.</p><p>Uma execução por vez. Produção, push, PR e merge não são executados automaticamente nesta versão.</p><button class="button secondary" data-action="pause" ${state.noProject ? 'disabled' : ''}>${state.settings.paused ? 'Retomar time' : 'Pausar time'}</button><button class="button text" data-view="memory">Abrir memória</button></section><section class="content-card"><h2>Seus dados no OneDrive</h2><p>Tarefas, pastas e contas são guardadas em SQLite local. Cada usuário só recebe suas tarefas privadas e as pastas compartilhadas. Um único servidor deve escrever nesta pasta.</p>${state.user.admin ? '<button class="button secondary" data-action="backup">Gerar backup com data</button><p class="form-note">O backup administrativo inclui contas e tarefas de todos os usuários. Guarde-o com acesso restrito.</p>' : '<p class="form-note">Solicite um backup ao administrador do gestor.</p>'}</section>${state.user.admin ? `<section class="content-card"><h2>Adicionar pessoa ao gestor</h2><p>O novo usuário começa com seu espaço privado e vê projetos/pastas compartilhados.</p><form id="user-form"><label for="user-name">Nome</label><input id="user-name" name="displayName" required maxlength="80"><label for="user-login">Usuário</label><input id="user-login" name="username" required pattern="[a-zA-Z0-9_.-]{3,60}" autocomplete="off"><label for="user-password">Senha inicial (mínimo 10 caracteres)</label><input id="user-password" name="password" type="password" required minlength="10" maxlength="200" autocomplete="new-password"><button class="button primary" type="submit">Criar usuário</button></form></section>` : ''}</div>`;
+}
+function accountSettingsView() {
+  return `<section class="content-card account-card"><h2>Minha conta</h2><p>Usuário: <strong>${escape(state.user.username)}</strong></p><div id="account-social">Carregando opções de login…</div><details class="account-local"><summary>Alterar senha local</summary><form id="password-change-form"><h3>Alterar senha</h3><label for="current-password">Senha atual</label><input id="current-password" name="currentPassword" type="password" autocomplete="current-password" required maxlength="200"><label for="new-password">Nova senha</label><input id="new-password" name="newPassword" type="password" autocomplete="new-password" required minlength="10" maxlength="200"><label for="confirm-password">Confirmar nova senha</label><input id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" required minlength="10" maxlength="200"><p class="form-note">Use de 10 a 200 caracteres. As outras sessões serão encerradas; este navegador continuará conectado.</p><p class="form-error" role="alert" data-password-error></p><button class="button primary" type="submit">Alterar senha</button></form></details></section>`;
+}
+function deliverySettingsView() {
+  if (state.noProject) return '';
+  const owner=state.projects.find(project=>project.id===state.projectId)?.ownerId===state.user.id;
+  return `<section class="content-card account-card"><h2>Entrega do projeto</h2><form id="delivery-settings-form"><label class="checkbox-label"><input type="checkbox" name="enabled" ${state.settings.autoIntegrate ? 'checked' : ''} ${owner ? '' : 'disabled'}>Fazer merge e push quando a demanda estiver concluída</label><label>Branch de destino<input name="targetBranch" required maxlength="100" value="${escape(state.settings.targetBranch || 'main')}" ${owner ? '' : 'disabled'}></label><p class="form-note">Exige Desenvolvimento, Review, QA e Deploy aprovados no mesmo commit. O merge é validado antes do push; conflitos interrompem a integração. A validação automática está disponível inicialmente para o Orbit. A instalação em execução é atualizada separadamente.</p><button class="button secondary" type="submit" ${owner ? '' : 'disabled'}>Salvar entrega</button></form></section>`;
+}
+function deliveryInfo(task) {
+  if (!task.delivery && !task.deliveryHold) return '';
+  return `<div class="detail-info"><strong>Integração Git</strong><p>${task.delivery?.status === 'pushed' ? 'Merge e push concluídos na branch de destino.' : task.deliveryHold ? 'Integração interrompida. Confira conflitos, revisão e testes antes de retomar.' : 'Integração em preparação.'}</p>${task.delivery?.mergedSha ? `<code>${escape(task.delivery.mergedSha)}</code>` : ''}${task.deliveryHold && state.settings.autoIntegrate && state.projects.find(project=>project.id===state.projectId)?.ownerId===state.user.id ? '<button class="button secondary" data-task-action="delivery-retry">Retomar integração e validar</button>' : ''}</div>`;
 }
 function providerSettingsView() {
   const disabled = state.noProject || state.projects.find(project => project.id === projectId)?.ownerId !== state.user.id;
@@ -514,6 +535,7 @@ function render() {
   renderAssistant();
   if (view !== 'support' && supportController) { supportController.destroy(); supportController = null; }
   if (view !== 'notifications' && notificationsController) { notificationsController.destroy(); notificationsController = null; }
+  if ((view !== 'team' || specialistsController?.projectId !== projectId) && specialistsController) { specialistsController.destroy(); specialistsController = null; }
   document.querySelector('#breadcrumb').textContent = titles[view];
   document.querySelectorAll('[data-view]').forEach(button => { button.classList.toggle('active', button.dataset.view === view); });
   document.querySelector('#nav-count').textContent = state.tasks.length;
@@ -525,6 +547,11 @@ function render() {
   document.querySelectorAll('.profile-avatar,.top-avatar').forEach(node => { node.textContent = state.user.displayName.slice(0, 1).toUpperCase(); });
   document.querySelector('.profile strong').textContent = state.user.displayName;
   document.querySelector('.profile small').textContent = state.user.admin ? 'Administrador' : 'Membro';
+  if (view === 'team') {
+    if (state.noProject) { main.innerHTML = heading('Crie um projeto para configurar os especialistas.', 'Cada projeto tem seu contexto e seus perfis.', '<button class="button primary" data-action="new-project">Criar projeto</button>'); return; }
+    if (!specialistsController) { main.innerHTML = ''; specialistsController = createSpecialistsUI({ apiFetch, escape, toast, projectId }); void specialistsController.mount(main); }
+    return;
+  }
   if (view === 'notifications') {
     if (!notificationsController) { main.innerHTML = ''; notificationsController = createNotificationsUI({ apiFetch, escape, icon, toast, user: state.user }); void notificationsController.mount(main); }
     return;
@@ -536,27 +563,37 @@ function render() {
   if (view === 'chat') { main.innerHTML = chatView(); return; }
   if (view === 'projects') { main.innerHTML = projectsView(); return; }
   if (view === 'personal') { main.innerHTML = personalView(); void refreshPersonal(); return; }
-  document.querySelector('#notification-dot').hidden = !state.tasks.some(task => ['approval', 'blocked'].includes(task.status));
+  document.querySelector('#notification-dot').hidden = !state.tasks.some(needsHuman);
   if (view === 'memory') { main.innerHTML = memoryView(); void refreshMemory(); return; }
   const content = view === 'overview' ? overview() : view === 'backlog' ? backlog() : view === 'team' ? heading('Seis papéis. Um só time.', 'Especializações claras, trabalhando juntas e sob seu controle.', `<button class="button secondary" data-action="pause">${icon(state.settings.paused ? 'play' : 'pause')}${state.settings.paused ? 'Retomar time' : 'Pausar time'}</button>`) + `<div class="team-detail-grid">${state.roles.map(role => agentCard(role, true)).join('')}</div>` : view === 'settings' ? settingsView() : heading('O trabalho deixa um rastro.', 'Decisões, execuções e resultados em ordem de chegada.') + `<div class="content-card large-feed">${state.events.length ? state.events.map(activityItem).join('') : '<p>Nenhuma atividade ainda. Crie sua primeira demanda para começar.</p>'}</div>`;
   main.innerHTML = (state.settings.paused ? '<div class="paused-banner">Time pausado. Novas etapas aguardam você retomar o trabalho.</div>' : '') + content;
-  if (view === 'settings') { void refreshAzureStatus(); }
+  if (view === 'settings') { void refreshAzureStatus(); void mountSocialLogin(document.querySelector('#account-social'),{apiFetch,escape,toast}); }
 }
 function safeIssueUrl(issue) { return state.settings.connector === 'azure-devops' ? `https://dev.azure.com/${encodeURIComponent(state.settings.azureOrganization)}/${encodeURIComponent(state.settings.azureProject)}/_workitems/edit/${Number(issue.number)}` : `https://github.com/${escape(state.settings.repository)}/issues/${Number(issue.number)}`; }
 function openTask(id) { selected = id; renderDetail(); document.querySelector('#task-dialog').showModal(); }
+function humanDecisionPanel(task) {
+  const decision = task.decision; if (task.status !== 'decision' || decision?.status !== 'pending') return '';
+  return `<section class="human-decision"><span class="eyebrow">SÓ PRECISAMOS DESTA ESCOLHA</span><h3>${escape(decision.question)}</h3><p>${escape(decision.reason)}</p><div class="decision-options">${decision.options.map((option,index) => `<button class="button ${index === decision.recommendedIndex ? 'primary' : 'secondary'}" data-decision-option="${index}" data-decision-id="${decision.id}">${escape(option)}${index === decision.recommendedIndex ? ' · Recomendado' : ''}</button>`).join('')}</div><details><summary>Prefiro responder de outra forma</summary><form id="human-decision-form" data-decision-id="${decision.id}"><label for="human-answer">Sua resposta</label><textarea id="human-answer" name="answer" required maxlength="3000" rows="2"></textarea><button class="button secondary">Enviar resposta ao time</button></form></details></section>`;
+}
+function renderRunResult(run) {
+  return `<h3>${escape(run.result.summary)}</h3><details><summary>Ver parecer completo do subagente</summary><pre>${escape(run.result.details)}</pre>${run.result.nextSteps.length ? `<ul>${run.result.nextSteps.map(step => `<li>${escape(step)}</li>`).join('')}</ul>` : ''}</details>`;
+}
 function renderDetail() {
   const task = state.tasks.find(item => item.id === selected); if (!task) { return; }
   const role = state.roles[task.stage];
   const runs = state.runs.filter(run => task.runs.includes(run.id)).reverse();
-  const awaiting = task.status === 'approval';
+  const awaiting = task.status === 'approval' && state.settings.autonomy === 'manual';
   const last = awaiting ? runs.find(run => run.id === task.approval?.runId) : runs.find(run => run.purpose !== 'consultation');
   let actions = '';
   if (task.status === 'running' || state.active?.taskId === task.id) { actions = `<button class="button danger" data-action="stop">${icon('stop')}Interromper execução</button>`; }
+  else if (task.status === 'decision') { actions = ''; }
+  else if (task.status === 'coordinating') { actions = '<span class="form-note">A coordenadora está conversando com o time e conduzindo a demanda.</span><button class="button secondary" data-action="stop">Interromper coordenação</button>'; }
   else if (awaiting) { actions = `${last?.result?.outcome === 'pass' ? `<button class="button primary" data-task-action="approve">${icon('check')}${task.stage === 5 ? 'Aprovar preparação' : 'Aprovar e continuar'}</button>` : ''}<button class="button secondary" data-action="feedback">Solicitar ajustes</button>`; }
+  else if (['blocked', 'approval'].includes(task.status)) { actions = `<button class="button primary" data-task-action="coordinate">${icon('team')}Resolver com a coordenadora</button><button class="button secondary" data-action="feedback">Enviar orientação</button>`; }
   else if (!['ready', 'done'].includes(task.status)) { actions = `<button class="button primary" data-task-action="start" ${state.settings.paused || state.active ? 'disabled' : ''}>${icon('play')}${task.status === 'blocked' ? 'Tentar novamente' : 'Executar ' + role.name}</button><button class="button secondary" data-action="edit">Editar demanda</button>`; }
   actions += '<button class="button secondary" data-action="card-chat">Conversar com a IA</button>';
   if (task.status !== 'running') { actions += `<button class="button secondary" data-task-action="publish" ${task.syncConflict ? 'disabled' : ''}>${icon('github')}${task.issue ? 'Publicar alterações' : 'Publicar no conector'}</button>`; }
-  document.querySelector('#task-detail').innerHTML = `<div class="drawer-top"><span class="eyebrow">${task.issue ? 'ISSUE #' + task.issue.number : 'RASCUNHO LOCAL'}</span><button class="icon-button" data-close="task-dialog" aria-label="Fechar detalhes">×</button></div><h2 id="task-dialog-title">${escape(task.title)}</h2><div class="detail-meta"><span class="status-pill ${task.status}">${statuses[task.status]}</span><span class="tag ${task.priority}">${priority[task.priority]}</span>${task.issue ? `<a href="${safeIssueUrl(task.issue)}" target="_blank" rel="noreferrer">Ver no conector</a>` : ''}</div><p class="task-summary">${escape(task.body || 'Adicione contexto e critérios para o time começar.')}</p><div class="flow-steps">${state.roles.map((item, index) => `<div class="flow-step ${index === task.stage ? 'current' : index < task.stage ? 'complete' : ''}"><span class="mini-avatar ${item.color}">${item.short}</span><span>${['PO', 'Líder', 'Dev', 'Review', 'QA', 'Deploy'][index]}</span></div>`).join('')}</div>${task.syncConflict ? `<div class="detail-info warning">A issue mudou no GitHub. Para evitar sobrescrever seu trabalho, revise as versões antes de continuar.<details><summary>Versão do GitHub</summary><pre class="log">${escape(task.remoteVersion?.title)}\n\n${escape(task.remoteVersion?.body)}</pre></details><button class="button secondary small" data-task-action="remote">Adotar versão do GitHub</button></div>` : ''}${task.status === 'ready' ? '<div class="detail-info">Preparação aprovada. O código continua na branch local; push, PR, merge e deploy não foram executados.</div>' : task.status === 'backlog' && task.stage === 0 ? '<div class="detail-info">O PO começa entendendo a demanda. Nada será alterado no Jextor nesta etapa.</div>' : ''}${task.worktree ? `<div class="detail-info">Branch: <strong>${escape(task.branch)}</strong><br>Worktree: ${escape(task.worktree)}</div>` : ''}<div class="detail-actions">${actions}</div><div id="feedback-area" hidden><label for="feedback">O que precisa mudar?</label><textarea id="feedback" rows="4" placeholder="Explique o ajuste ou a decisão para o time."></textarea><button class="button primary" data-action="send-feedback">Enviar ajustes</button></div>${runs.map(run => `<section class="result-block"><div class="result-heading"><span class="mini-avatar ${state.roles.find(item => item.id === run.role).color}">${state.roles.find(item => item.id === run.role).short}</span>${state.roles.find(item => item.id === run.role).name}<span class="tag">${run.approvedAt ? 'Aprovado' : run.status === 'completed' ? ({ pass: 'Concluído', blocked: 'Impedimento', needs_changes: 'Correções' }[run.result?.outcome]) : ({ running: 'Em execução', failed: 'Falhou', interrupted: 'Interrompido', cancelled: 'Cancelado' }[run.status] || run.status)}</span></div><div class="result-body">${run.result ? `<h3>${escape(run.result.summary)}</h3><pre>${escape(run.result.details)}</pre>${run.result.nextSteps.length ? `<ul>${run.result.nextSteps.map(step => `<li>${escape(step)}</li>`).join('')}</ul>` : ''}` : `<pre>${escape(run.error || 'O agente está trabalhando. O resultado aparecerá aqui; você pode acompanhar o log abaixo.')}</pre>`}<details><summary>Detalhes da execução · ${time(run.startedAt)}</summary><pre class="log">${escape(run.log || 'Nenhuma mensagem registrada ainda.')}</pre>${run.sessionId ? `<p>ID da sessão: ${escape(run.sessionId)}</p>` : ''}${run.headSha ? `<p>Commit: ${escape(run.headSha)}</p>` : ''}</details></div></section>`).join('')}<section class="detail-history"><h3>Histórico da demanda</h3>${state.events.filter(item => item.taskId === task.id).slice(0, 12).map(activityItem).join('')}</section>`;
+  document.querySelector('#task-detail').innerHTML = `<div class="drawer-top"><span class="eyebrow">${task.issue ? 'ISSUE #' + task.issue.number : 'RASCUNHO LOCAL'}</span><button class="icon-button" data-close="task-dialog" aria-label="Fechar detalhes">×</button></div><h2 id="task-dialog-title">${escape(task.title)}</h2><div class="detail-meta"><span class="status-pill ${task.status}">${statuses[task.status]}</span><span class="tag ${task.priority}">${priority[task.priority]}</span>${task.issue ? `<a href="${safeIssueUrl(task.issue)}" target="_blank" rel="noreferrer">Ver no conector</a>` : ''}</div><p class="task-summary">${escape(task.body || 'Adicione contexto e critérios para o time começar.')}</p><div class="flow-steps">${state.roles.map((item, index) => `<div class="flow-step ${index === task.stage ? 'current' : index < task.stage ? 'complete' : ''}"><span class="mini-avatar ${item.color}">${item.short}</span><span>${['PO', 'Líder', 'Dev', 'Review', 'QA', 'Deploy'][index]}</span></div>`).join('')}</div>${task.syncConflict ? `<div class="detail-info warning">A issue mudou no GitHub. Para evitar sobrescrever seu trabalho, revise as versões antes de continuar.<details><summary>Versão do GitHub</summary><pre class="log">${escape(task.remoteVersion?.title)}\n\n${escape(task.remoteVersion?.body)}</pre></details><button class="button secondary small" data-task-action="remote">Adotar versão do GitHub</button></div>` : ''}${task.status === 'ready' ? '<div class="detail-info">Preparação aprovada. O código continua na branch local; push, PR, merge e deploy não foram executados.</div>' : task.status === 'backlog' && task.stage === 0 ? '<div class="detail-info">O PO começa entendendo a demanda. Nada será alterado no Jextor nesta etapa.</div>' : ''}${task.worktree ? `<div class="detail-info">Branch: <strong>${escape(task.branch)}</strong><br>Worktree: ${escape(task.worktree)}</div>` : ''}<section class="detail-info"><label class="checkbox-label"><input type="checkbox" id="follow-coordinator-suggestions" ${task.followCoordinatorSuggestions ? 'checked' : ''} ${state.projects?.find(project => project.id === state.projectId)?.ownerId !== state.user.id ? 'disabled' : ''}>Seguir sugestões da IA coordenadora</label><p class="form-note">A coordenadora escolhe a recomendação para decisões reversíveis deste card e registra no histórico. Custos, acessos, publicação e ações irreversíveis continuam com você. Pode desativar a qualquer momento para as próximas decisões.</p></section>${task.decision?.status === 'delegated' ? `<div class="detail-info"><strong>Sugestão seguida pela coordenadora</strong><p>${escape(task.decision.answer)}</p></div>` : ''}${deliveryInfo(task)}${humanDecisionPanel(task)}${task.coordination?.summary ? `<div class="detail-info"><strong>Coordenadora</strong><p>${escape(task.coordination.summary)}</p></div>` : ""}<div class="detail-actions">${actions}</div><div id="feedback-area" hidden><label for="feedback">O que precisa mudar?</label><textarea id="feedback" rows="4" placeholder="Explique o ajuste ou a decisão para o time."></textarea><button class="button primary" data-action="send-feedback">Enviar ajustes</button></div>${runs.map(run => `<section class="result-block"><div class="result-heading"><span class="mini-avatar ${state.roles.find(item => item.id === run.role).color}">${state.roles.find(item => item.id === run.role).short}</span>${state.roles.find(item => item.id === run.role).name}<span class="tag">${run.approvedAt ? 'Aprovado' : run.status === 'completed' ? ({ pass: 'Concluído', blocked: 'Impedimento', needs_changes: 'Correções' }[run.result?.outcome]) : ({ running: 'Em execução', failed: 'Falhou', interrupted: 'Interrompido', cancelled: 'Cancelado' }[run.status] || run.status)}</span></div><div class="result-body">${run.result ? renderRunResult(run) : `<pre>${escape(run.error || 'O agente está trabalhando. O resultado aparecerá aqui; você pode acompanhar o log abaixo.')}</pre>`}<details><summary>Detalhes da execução · ${time(run.startedAt)}</summary><pre class="log">${escape(run.log || 'Nenhuma mensagem registrada ainda.')}</pre>${run.sessionId ? `<p>ID da sessão: ${escape(run.sessionId)}</p>` : ''}${run.headSha ? `<p>Commit: ${escape(run.headSha)}</p>` : ''}</details></div></section>`).join('')}<section class="detail-history"><h3>Histórico da demanda</h3>${state.events.filter(item => item.taskId === task.id).slice(0, 12).map(activityItem).join('')}</section>`;
 }
 function editTask() {
   const task = state.tasks.find(item => item.id === selected);
@@ -567,6 +604,7 @@ document.addEventListener('click', async e => {
   if (button.dataset.view) { view = button.dataset.view; search = ''; render(); if (view === 'chat') { openAssistant(); } return; }
   if (button.dataset.close) { document.getElementById(button.dataset.close).close(); return; }
   if (button.dataset.task) { openTask(button.dataset.task); return; }
+  if (button.dataset.decisionOption !== undefined) { await action(`tasks/${selected}/decision`, { decisionId: button.dataset.decisionId, optionIndex: Number(button.dataset.decisionOption) }); return; }
   if (button.dataset.selectProject) { await selectProject(button.dataset.selectProject); return; }
   if (button.dataset.personalEdit) { inlinePersonalEdit(button.dataset.personalEdit); return; }
   if (button.dataset.personalDetails) { personalForm(button.dataset.personalDetails); return; }
@@ -638,6 +676,22 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.id === 'password-change-form') {
+    const form = e.target, button = form.querySelector('button[type="submit"]'), error = form.querySelector('[data-password-error]');
+    if (button.disabled) return;
+    const payload = Object.fromEntries(new FormData(form));
+    error.textContent = '';
+    if (payload.newPassword !== payload.confirmPassword) { error.textContent = 'A confirmação não corresponde à nova senha.'; form.querySelector('[name="confirmPassword"]').focus(); return; }
+    button.disabled = true;
+    try {
+      const response = await apiFetch('/api/auth/password', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Gestor-Request': '1' }, body: JSON.stringify(payload) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Não foi possível alterar a senha.');
+      form.reset(); toast(result.message);
+    } catch (failure) { form.reset(); error.textContent = failure.message; }
+    finally { button.disabled = false; }
+    return;
+  }
   const data = Object.fromEntries(new FormData(e.target));
   if (e.target.id === 'project-chat-form') {
     await sendAssistantMessage(data.message);
@@ -671,10 +725,18 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'user-form' && await action('users', data)) { e.target.reset(); toast('Usuário criado. Ele já pode entrar no gestor.'); }
   if (e.target.id === 'memory-form' && await action('memory/notes', data)) { document.querySelector('#memory-dialog').close(); if (view === 'memory') { await refreshMemory(); } toast('Aprendizado salvo na memória do time.'); }
   if (e.target.id === 'create-form' && await action('tasks', data)) { document.querySelector('#create-dialog').close(); toast('Demanda criada. Seu PO já pode começar.'); }
+  if (e.target.id === 'human-decision-form') { await action(`tasks/${selected}/decision`, { decisionId: e.target.dataset.decisionId, answer: data.answer }); return; }
   if (e.target.id === 'settings-form' && await action('settings', { ...data, shared: data.shared === 'on' })) { toast('Configurações salvas.'); }
+  if (e.target.id === 'delivery-settings-form' && await action('delivery/settings', { enabled: data.enabled === 'on', targetBranch: data.targetBranch })) toast('Configuração de merge e push salva para o projeto.');
   if (e.target.id === 'task-edit' && await action(`tasks/${selected}/edit`, data)) { renderDetail(); render(); toast('Demanda atualizada.'); }
 });
 document.addEventListener('change', async event => {
+  if (event.target.id === 'follow-coordinator-suggestions') {
+    const input = event.target; input.disabled = true;
+    if (await action(`tasks/${selected}/suggestions`, { enabled: input.checked })) toast('Preferência da coordenadora salva neste card.');
+    else { input.checked = !input.checked; input.disabled = false; }
+    return;
+  }
   if (['chat-provider', 'settings-chat-provider'].includes(event.target.id)) { if (await action('chat/provider', { provider: event.target.value })) { toast('Provedor de IA salvo para este projeto.'); } renderAssistant(); }
   if (event.target.id === 'chat-card') { rememberAssistantDraft(); chatTaskId = event.target.value; renderAssistant(); await refreshChat(); }
   if (event.target.id === 'project-chat-role') { rememberAssistantDraft(); chatAgentRole = event.target.value; renderAssistant(); await refreshChat(); }
@@ -710,7 +772,7 @@ document.addEventListener('keydown', event => {
 document.querySelector('#orbit-assistant-backdrop').addEventListener('click', closeAssistant);
 window.matchMedia('(min-width: 1200px)').addEventListener('change', () => { applyAssistantLayout(); if (assistantOpen && state?.user && !window.matchMedia('(min-width: 1200px)').matches) { focusAssistant(); } });
 document.querySelector('#notifications').addEventListener('click', () => {
-  const task = state.tasks.find(item => ['approval', 'blocked'].includes(item.status));
+  const task = state.tasks.find(needsHuman);
   if (task) { openTask(task.id); } else { toast('Nenhuma aprovação pendente.'); }
 });
 document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon(node.dataset.icon); });

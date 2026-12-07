@@ -25,7 +25,7 @@ Implementação e validação externa são acompanhadas separadamente. Testes co
 | Editar rápido em linha e clean | Título em linha, Enter/blur salva, Escape cancela; detalhes em modal | Conferir interação durante atualização da lista |
 | Labels e filtro por cliente | Labels múltiplas e filtro como `Cliente: ACME` | Validar organização real do time |
 | Labels coloridas como To Do | Cores estáveis por nome, lista compacta e contraste validado | Homologar visual no navegador |
-| Notificações de tarefas por Telegram | Serviço, tela de configuração, pareamento privado, resumo diário e avisos dos agentes | Configurar bot no servidor, parear chat e ativar; envio real ainda não validado |
+| Notificações de tarefas por Telegram | Serviço, pareamento privado, resumo diário, avisos e conversa com a coordenadora | Vínculo existente preservado; quatro respostas aceitas pelo Telegram na validação local |
 | Suporte: clientes, contatos e LUTs | Cadastro, empresas vinculadas, licenças, datas, busca e filtros | Homologar com dados fictícios |
 | Aproveitar HTML de suporte | Parser, prévia, seleção, confirmação e deduplicação | 67 cards/91 empresas validados; importação real não feita |
 | Cores Zap sem logo | Paleta azul petróleo/ciano e marca Orbit | Revisão visual final |
@@ -34,9 +34,9 @@ Implementação e validação externa são acompanhadas separadamente. Testes co
 
 ## Verificações realizadas
 
-A suíte global atual passou com 90 testes. Inclui ações gerenciais e gates, consulta especializada sem alterar aprovação, retorno do parecer ao chat, painel lateral e rascunhos isolados, labels e contraste, notificações Telegram com transporte simulado e configuração pelo wizard, diagnóstico Azure com token limitado à organização e paginação, além das regressões anteriores. Respostas antigas são descartadas pela interface quando usuário, projeto ou elemento de destino mudam.
+A suíte global atual passou com 136 testes. Inclui coordenação automática, decisões humanas, retomada persistida de QA, perfis editáveis, reaproveitamento de instruções do projeto e proteção contra alterações do código pelo QA, além das regressões de gestão, tarefas, suporte e conectores. Respostas antigas são descartadas pela interface quando usuário, projeto ou elemento de destino mudam.
 
-Os nove testes específicos de suporte passaram: CRUD, privacidade inclusive entre administradores, colaboração compartilhada, restrições do dono, datas, tamanho de chave, parser sem executar script, prévia sem gravação, confirmação, seleção, repetição idempotente e rotas. A verificação de sintaxe passou nos 40 arquivos JavaScript.
+Os testes de suporte cobrem CRUD, privacidade inclusive entre administradores, colaboração compartilhada, restrições do dono, datas, tamanho de chave, parser sem executar script, prévia sem gravação, confirmação, seleção, repetição idempotente e rotas. A verificação de sintaxe passou nos 57 arquivos JavaScript.
 
 O teste manual `node scripts/smoke-management.mjs --run-real-models` fez duas chamadas reais Codex em um repositório temporário: coordenadora delegou ao PO e o parecer chegou à mesma conversa sem mudar a etapa. A avaliação foi preliminar: o PO reportou bloqueio de leitura do checkout pelo ambiente. O teste não alterou Jextor/Genesis e não equivale à homologação completa do workflow real. As rotas da prévia, módulos e estilos retornaram HTTP 200 após reiniciar.
 
